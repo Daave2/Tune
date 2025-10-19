@@ -10,7 +10,7 @@ import { getSongSuggestions } from '@/app/actions';
 
 const CANVAS_WIDTH = 10;
 const CANVAS_HEIGHT = 10;
-const TAP_BRIGHTNESS_THRESHOLD = 0.5; // relative to baseline
+const TAP_BRIGHTNESS_THRESHOLD = 0.8; // relative to baseline
 const TAP_COOLDOWN_MS = 250;
 const INACTIVITY_TIMEOUT_MS = 6000;
 
