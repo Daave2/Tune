@@ -10,8 +10,8 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        body: ['Inter', 'sans-serif'],
-        headline: ['Inter', 'sans-serif'],
+        body: ['"Space Grotesk"', 'sans-serif'],
+        headline: ['"Space Grotesk"', 'sans-serif'],
         code: ['monospace'],
       },
       colors: {
@@ -88,10 +88,16 @@ export default {
             height: '0',
           },
         },
+        'tap-pulse': {
+          '0%': { opacity: '1', transform: 'scale(0.8)', boxShadow: '0 0 0 0 hsl(var(--accent) / 0.7)' },
+          '50%': { opacity: '0.5', transform: 'scale(1.2)', boxShadow: '0 0 8px 4px hsl(var(--accent) / 0.3)' },
+          '100%': { opacity: '0', transform: 'scale(1.5)', boxShadow: '0 0 0 0 hsl(var(--accent) / 0)' },
+        },
       },
       animation: {
         'accordion-down': 'accordion-down 0.2s ease-out',
         'accordion-up': 'accordion-up 0.2s ease-out',
+        'tap-pulse': 'tap-pulse 0.7s cubic-bezier(0, 0, 0.2, 1) forwards',
       },
     },
   },
