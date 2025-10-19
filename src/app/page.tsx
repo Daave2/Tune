@@ -12,7 +12,7 @@ const CANVAS_WIDTH = 10;
 const CANVAS_HEIGHT = 10;
 const TAP_BRIGHTNESS_THRESHOLD = 0.5; // relative to baseline
 const TAP_COOLDOWN_MS = 250;
-const INACTIVITY_TIMEOUT_MS = 4000;
+const INACTIVITY_TIMEOUT_MS = 6000;
 
 export default function Home() {
   const [isListening, setIsListening] = useState(false);
@@ -141,10 +141,12 @@ export default function Home() {
       });
       if (videoRef.current) {
         videoRef.current.srcObject = streamRef.current;
+        videoRef.current.onplaying = () => {
+          setIsListening(true);
+          animationFrameId.current = requestAnimationFrame(processFrame);
+          resetInactivityTimeout();
+        }
         await videoRef.current.play();
-        setIsListening(true);
-        animationFrameId.current = requestAnimationFrame(processFrame);
-        resetInactivityTimeout();
       }
     } catch (err) {
       console.error(err);
@@ -182,7 +184,7 @@ export default function Home() {
       </div>
       <p className="max-w-md mx-auto text-muted-foreground mb-6">
         {isListening
-          ? "Tap rhythmically on your phone's back camera. We'll stop automatically after 4 seconds of inactivity."
+          ? "Tap rhythmically on your phone's back camera. We'll stop automatically after 6 seconds of inactivity."
           : "Tap a song's rhythm on your camera to identify it."}
       </p>
 
