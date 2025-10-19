@@ -131,8 +131,7 @@ export default function Home() {
     setReasoning(undefined);
     setTapIntervals([]);
     setVisualTaps([]);
-    setIsListening(true);
-
+    
     try {
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop());
@@ -142,7 +141,8 @@ export default function Home() {
       });
       if (videoRef.current) {
         videoRef.current.srcObject = streamRef.current;
-        videoRef.current.play();
+        await videoRef.current.play();
+        setIsListening(true);
         animationFrameId.current = requestAnimationFrame(processFrame);
         resetInactivityTimeout();
       }
