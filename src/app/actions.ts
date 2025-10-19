@@ -14,8 +14,10 @@ export async function getSongSuggestions(
 
   try {
     const response = await suggestSongMatches({ tapPattern });
-    if (!response || !response.songMatches) {
-        throw new Error('AI failed to return valid suggestions.');
+    // The AI can sometimes return an empty response or not follow the schema.
+    // We need to validate that the response has the expected structure.
+    if (!response || !Array.isArray(response.songMatches)) {
+        throw new Error('AI returned an invalid or empty response.');
     }
     return response;
   } catch (error) {
