@@ -10,9 +10,14 @@ import { getSongSuggestions } from '@/app/actions';
 
 const CANVAS_WIDTH = 10;
 const CANVAS_HEIGHT = 10;
-const TAP_BRIGHTNESS_THRESHOLD = 0.8; // relative to baseline
+const CALIBRATION_FRAMES = 15;
+const BRIGHTNESS_HISTORY_LIMIT = 60;
 const TAP_COOLDOWN_MS = 250;
 const INACTIVITY_TIMEOUT_MS = 6000;
+const MIN_INTERVAL_MS = 120;
+const MAX_INTERVAL_MS = 2000;
+const MIN_BRIGHTNESS_DROP = 15;
+const TAP_SENSITIVITY_MULTIPLIER = 1.8;
 
 export default function Home() {
   const [isListening, setIsListening] = useState(false);
@@ -33,30 +38,54 @@ export default function Home() {
   const brightnessHistory = useRef<number[]>([]);
   const inactivityTimeout = useRef<NodeJS.Timeout | null>(null);
 
-  const stopListening = useCallback(async (analyze = true) => {
-    if (animationFrameId.current) {
-      cancelAnimationFrame(animationFrameId.current);
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
-    if (inactivityTimeout.current) {
-      clearTimeout(inactivityTimeout.current);
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-    setIsListening(false);
-    lastTapTime.current = null;
-    brightnessHistory.current = [];
+  const stopListening = useCallback(
+    async (analyze = true) => {
+      if (animationFrameId.current) {
+        cancelAnimationFrame(animationFrameId.current);
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+      }
+      if (inactivityTimeout.current) {
+        clearTimeout(inactivityTimeout.current);
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
+      }
+      setIsListening(false);
+      lastTapTime.current = null;
+      brightnessHistory.current = [];
+      isTapOnCooldown.current = false;
 
-    if (analyze && tapIntervals.length > 0) {
+      const capturedIntervals = [...tapIntervals];
+      setTapIntervals([]);
+
+      if (!analyze) {
+        return;
+      }
+
+      const normalizedPattern = capturedIntervals
+        .filter(
+          (interval) =>
+            interval >= MIN_INTERVAL_MS && interval <= MAX_INTERVAL_MS,
+        )
+        .map((interval) => Math.round(interval));
+
+      if (normalizedPattern.length === 0) {
+        setSongMatches([]);
+        setReasoning(undefined);
+        setError(
+          'We need at least two clear taps to analyze. Try again with a steady rhythm.',
+        );
+        return;
+      }
+
+      setError(null);
+
       startTransition(async () => {
         try {
-          const result = await getSongSuggestions(
-            tapIntervals.map(Math.round).join(', ')
-          );
+          const result = await getSongSuggestions(normalizedPattern.join(', '));
           setSongMatches(result.songMatches);
           setReasoning(result.reasoning);
         } catch (e) {
@@ -64,8 +93,9 @@ export default function Home() {
           console.error(e);
         }
       });
-    }
-  }, [tapIntervals]);
+    },
+    [tapIntervals, startTransition],
+  );
 
   const resetInactivityTimeout = useCallback(() => {
     if (inactivityTimeout.current) {
@@ -96,22 +126,45 @@ export default function Home() {
     }
     const avgBrightness = sum / (data.length / 4);
 
-    if (brightnessHistory.current.length > 10) {
+    brightnessHistory.current.push(avgBrightness);
+    if (brightnessHistory.current.length > BRIGHTNESS_HISTORY_LIMIT) {
       brightnessHistory.current.shift();
     }
-    brightnessHistory.current.push(avgBrightness);
 
-    const baseline = brightnessHistory.current.reduce((a, b) => a + b, 0) / brightnessHistory.current.length;
+    if (brightnessHistory.current.length < CALIBRATION_FRAMES) {
+      animationFrameId.current = requestAnimationFrame(processFrame);
+      return;
+    }
 
-    if (avgBrightness < baseline * TAP_BRIGHTNESS_THRESHOLD && !isTapOnCooldown.current) {
+    const baseline =
+      brightnessHistory.current.reduce((a, b) => a + b, 0) /
+      brightnessHistory.current.length;
+    const variance =
+      brightnessHistory.current.reduce((total, value) => {
+        const diff = value - baseline;
+        return total + diff * diff;
+      }, 0) / brightnessHistory.current.length;
+    const stdDev = Math.sqrt(variance);
+    const dynamicDrop = Math.max(
+      MIN_BRIGHTNESS_DROP,
+      stdDev * TAP_SENSITIVITY_MULTIPLIER,
+    );
+    const dropThreshold = Math.max(0, baseline - dynamicDrop);
+
+    if (avgBrightness < dropThreshold && !isTapOnCooldown.current) {
       isTapOnCooldown.current = true;
       const now = performance.now();
-      
-      setVisualTaps(prev => [...prev, Date.now()]);
-      
+
+      setVisualTaps((prev) => {
+        const next = [...prev.slice(-9), Date.now()];
+        return next;
+      });
+
       if (lastTapTime.current) {
         const interval = now - lastTapTime.current;
-        setTapIntervals(prev => [...prev, interval]);
+        if (interval >= MIN_INTERVAL_MS && interval <= MAX_INTERVAL_MS) {
+          setTapIntervals((prev) => [...prev, interval]);
+        }
       }
       lastTapTime.current = now;
       resetInactivityTimeout();
@@ -131,7 +184,7 @@ export default function Home() {
     setReasoning(undefined);
     setTapIntervals([]);
     setVisualTaps([]);
-    
+
     try {
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop());
@@ -145,16 +198,18 @@ export default function Home() {
           setIsListening(true);
           animationFrameId.current = requestAnimationFrame(processFrame);
           resetInactivityTimeout();
-        }
+        };
         await videoRef.current.play();
       }
     } catch (err) {
       console.error(err);
-      setError('Camera access was denied. Please enable camera permissions in your browser settings.');
+      setError(
+        'Camera access was denied. Please enable camera permissions in your browser settings.',
+      );
       setIsListening(false);
     }
   }, [processFrame, resetInactivityTimeout]);
-  
+
   useEffect(() => {
     return () => {
       stopListening(false);
@@ -193,10 +248,9 @@ export default function Home() {
           <TapVisualizer taps={visualTaps} />
         ) : isPending ? (
           <Loader2 className="w-12 h-12 text-primary animate-spin" />
-        ) : (
-          songMatches.length > 0 ?
+        ) : songMatches.length > 0 ? (
           <SongMatchesDisplay matches={songMatches} reasoning={reasoning} />
-          :
+        ) : (
           <div className="text-muted-foreground">Results will appear here</div>
         )}
       </div>
@@ -228,7 +282,12 @@ export default function Home() {
       )}
 
       <video ref={videoRef} className="hidden" playsInline />
-      <canvas ref={canvasRef} width={CANVAS_WIDTH} height={CANVAS_HEIGHT} className="hidden" />
+      <canvas
+        ref={canvasRef}
+        width={CANVAS_WIDTH}
+        height={CANVAS_HEIGHT}
+        className="hidden"
+      />
     </main>
   );
 }
